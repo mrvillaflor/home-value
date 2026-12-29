@@ -1,5 +1,32 @@
 [
  {
+  "id": "R1",
+  "source": "Rechat",
+  "display_name": "Lisa S.",
+  "date": "November 19, 2026",
+  "date_iso": "2026-11-19",
+  "text": "I absolutely loved all the advice, dedication, and knowledge that you provided throughout the course of our brief endeavor. Thank you for all your punctuality and thoughtfulness.",
+  "score": 5.0
+ },
+ {
+  "id": "R2",
+  "source": "Rechat",
+  "display_name": "Curtis L.",
+  "date": "November 18, 2026",
+  "date_iso": "2026-11-18",
+  "text": "Matt listens to your needs, is kind, proactive, positive & relentless as getting things done! Highly recommend!",
+  "score": 5.0
+ },
+ {
+  "id": "R3",
+  "source": "Rechat",
+  "display_name": "Dru R.",
+  "date": "November 16, 2026",
+  "date_iso": "2026-11-16",
+  "text": "Matthew and I looked at many homes in my search for a perfect neighborhood in my Retirement. We found just the right fit and I couldn't feel safer. Give him a chance to help you find your perfect home!",
+  "score": 5.0
+ },
+ {
   "id": "H1",
   "source": "HAR",
   "display_name": "Brandon B.",

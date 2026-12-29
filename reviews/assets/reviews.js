@@ -52,14 +52,19 @@
   function card(r) {
     var art = el("article", "rv-card");
     art.setAttribute("data-id", r.id);
+    art.setAttribute("data-source", r.source);
     var src = el("p", "rv-source");
     if (r.source === "HAR") {
       src.appendChild(el("span", null, "HAR.com client rating"));
       var a = el("a", null, "See all ratings on HAR.com");
       a.href = HAR_URL; a.target = "_blank"; a.rel = "noopener";
       src.appendChild(a);
-    } else {
+    } else if (r.source === "Rechat") {
+      src.appendChild(el("span", null, "Rechat review"));
+    } else if (r.source === "LinkedIn") {
       src.appendChild(el("span", null, "LinkedIn recommendation"));
+    } else {
+      src.appendChild(el("span", null, r.source + " review"));
     }
     art.appendChild(src);
     if (typeof r.score === "number") {
