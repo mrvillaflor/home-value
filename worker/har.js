@@ -220,26 +220,67 @@ function bracket(value, low, high) {
   return { low: null, high: null };
 }
 
+function monthIndex(name) {
+  const months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  return months.indexOf(String(name || "").toLowerCase());
+}
+
+function visibleAvms(html) {
+  const text = pageText(html);
+  const rows = [];
+  const pattern = /(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\s*\|?\s*\$?\s*([\d,]{4,})\s*\|?\s*\$?\s*([\d,]{4,})/gi;
+  let match;
+  while ((match = pattern.exec(text))) {
+    const ice = money(match[3]);
+    const cotality = money(match[4]);
+    const month = monthIndex(match[1]);
+    const year = Number(match[2]);
+    if (ice == null || cotality == null || month < 0) continue;
+    rows.push({ year, month, ice, cotality });
+  }
+  rows.sort((a, b) => (b.year - a.year) || (b.month - a.month));
+  return rows[0] || null;
+}
+
+function visibleMarketValue(html) {
+  const text = pageText(html);
+  const match = text.match(/Market Value\s+\$?\s*([\d,]{4,})/i);
+  return match ? money(match[1]) : null;
+}
+
+function datasetFor(datasets, name, value) {
+  const rows = datasets.filter((item) => item.name === name);
+  if (value != null) {
+    const matched = rows.find((item) => item.value === value);
+    if (matched) return matched;
+  }
+  return rows.length === 1 ? rows[0] : null;
+}
+
 function parseHarPage(html) {
   const datasets = readDatasets(html);
   const years = assessedByYear(html);
+  const visible = visibleAvms(html);
   const estimates = [];
   for (const name of ["ICE", "Cotality"]) {
-    const row = datasets.find((item) => item.name === name);
-    if (!row) continue;
-    const range = bracket(row.value, row.low, row.high);
+    const visibleValue = visible ? (name === "ICE" ? visible.ice : visible.cotality) : null;
+    const row = datasetFor(datasets, name, visibleValue);
+    const value = visibleValue != null ? visibleValue : (row ? row.value : null);
+    if (value == null) continue;
+    const range = row && row.value === value ? bracket(value, row.low, row.high) : { low: null, high: null };
     estimates.push({
       name,
-      value: row.value,
+      value,
       low: range.low,
       high: range.high,
-      confidence: row.confidence,
+      confidence: row && row.value === value ? row.confidence : null,
       year: null,
       prior: [],
     });
   }
 
-  const card = datasets.find((item) => item.name === "Appraisal District");
+  const market = visibleMarketValue(html);
+  const card = datasetFor(datasets, "Appraisal District", market);
   if (years.length) {
     const [latest, ...older] = years;
     estimates.push({
@@ -250,6 +291,16 @@ function parseHarPage(html) {
       confidence: null,
       year: latest.year,
       prior: older.slice(0, 4),
+    });
+  } else if (market != null) {
+    estimates.push({
+      name: "Appraisal District",
+      value: market,
+      low: null,
+      high: null,
+      confidence: null,
+      year: card && card.year ? card.year : null,
+      prior: [],
     });
   } else if (card) {
     estimates.push({

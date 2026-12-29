@@ -76,6 +76,56 @@ function testHarParser() {
   assert.strictEqual(estimates[2].year, 2026);
 }
 
+function testHarParserPrefersSubjectOverComparable() {
+  const html = `
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "Dataset",
+      name: "ICE Estimate",
+      variableMeasured: [
+        { name: "AVM", value: 331000, minValue: 281350, maxValue: 380650 },
+        { name: "Confidence", value: 85 },
+      ],
+    })}</script>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "Dataset",
+      name: "Cotality Estimate",
+      variableMeasured: [
+        { name: "AVM", value: 346200, minValue: 317000, maxValue: 375500 },
+        { name: "Confidence", value: 86 },
+      ],
+    })}</script>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "Dataset",
+      name: "Appraisal District",
+      variableMeasured: [{ name: "AVM", value: 331793 }],
+    })}</script>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "Dataset",
+      name: "ICE Estimate",
+      variableMeasured: [
+        { name: "AVM", value: 262000, minValue: 225000, maxValue: 299000 },
+        { name: "Confidence", value: 86 },
+      ],
+    })}</script>
+    <script type="application/ld+json">${JSON.stringify({
+      "@type": "Dataset",
+      name: "Cotality Estimate",
+      variableMeasured: [
+        { name: "AVM", value: 271000, minValue: 253000, maxValue: 290000 },
+        { name: "Confidence", value: 93 },
+      ],
+    })}</script>
+    <p>December 2026 $262,000 $271,000</p>
+    <p>Market Value $254,082</p>
+    <p>9822 Paddock Park Dr HOUSTON TX 77065</p>
+  `;
+  const estimates = parseHarPage(html);
+  assert.strictEqual(estimates[0].value, 262000);
+  assert.strictEqual(estimates[0].low, 225000);
+  assert.strictEqual(estimates[1].value, 271000);
+  assert.strictEqual(estimates[2].value, 254082);
+}
+
 function testRealtyParser() {
   const html = `
     <h1>9822 paddock park dr, HOUSTON TX 77065</h1>
@@ -112,6 +162,7 @@ function testRealtySuffixUrls() {
 testHarMatchingRejectsWrongHome();
 testHarPageAddressCheck();
 testHarParser();
+testHarParserPrefersSubjectOverComparable();
 testSitemapIdIsNotStreetNumber();
 testRealtyParser();
 testRealtySuffixUrls();
