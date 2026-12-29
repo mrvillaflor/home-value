@@ -132,7 +132,7 @@ async function main() {
     ? dryOutcomes(sourceIds)
     : await runSources(address, sourceIds, {
       chromePath: process.env.CHROME_PATH || "",
-      timeoutMs: 50000,
+      timeoutMs: 70000,
       onResult,
     });
 

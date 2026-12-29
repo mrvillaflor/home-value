@@ -448,9 +448,9 @@ async function readHarPage(url, address, timeoutMs, attempt) {
   return { estimates: avmEstimates, url, html: avm.body };
 }
 
-async function readHarPageInBrowser(url, address, options, timeoutMs, attempt) {
+async function readHarPageInBrowser(url, address, options, timeoutMs, attempt, headed) {
   const launch = {
-    headless: true,
+    headless: !headed,
     args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-gpu"],
   };
   if (options.chromePath) launch.executablePath = options.chromePath;
@@ -458,6 +458,14 @@ async function readHarPageInBrowser(url, address, options, timeoutMs, attempt) {
   try {
     const { page } = await openPage(browser, attempt);
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+    try {
+      await page.waitForFunction(
+        () => /ICE|Cotality|Assessed Value|Appraisal District/i.test(document.body && document.body.innerText || ""),
+        { timeout: Math.min(12000, timeoutMs) }
+      );
+    } catch (error) {
+      // The property figures may still be in the HTML after this wait.
+    }
     const status = response ? response.status() : 0;
     const html = await page.content();
     if (status === 200 && slugMatchesAddress(slugFromUrl(url), address) && pageMatchesAddress(html, address)) {
@@ -514,7 +522,10 @@ async function scrapeHarAttempt(address, options, deadline, attempt) {
   try {
     page = await readHarPage(found.url, address, requestTimeout(), attempt);
     if (page && page.blocked) {
-      page = await readHarPageInBrowser(found.url, address, options, requestTimeout(), attempt);
+      page = await readHarPageInBrowser(found.url, address, options, requestTimeout(), attempt, false);
+    }
+    if (page && page.blocked && process.env.DISPLAY) {
+      page = await readHarPageInBrowser(found.url, address, options, requestTimeout(), attempt, true);
     }
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
@@ -534,7 +545,7 @@ async function scrapeHarAttempt(address, options, deadline, attempt) {
 }
 
 async function scrapeHar(address, options = {}) {
-  const deadline = Date.now() + (options.timeoutMs || 50000);
+  const deadline = Date.now() + (options.timeoutMs || 70000);
   return withOneRetry(deadline, (attempt) => scrapeHarAttempt(address, options, deadline, attempt));
 }
 

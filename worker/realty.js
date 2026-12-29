@@ -131,9 +131,9 @@ async function realtyGet(url, timeoutMs, attempt) {
   return { status: response.status, body, blocked: Boolean(kind) || /just a moment|cf-mitigated|attention required/i.test(body.slice(0, 2000)), kind: kind || "blocked" };
 }
 
-async function realtyGetInBrowser(url, options, timeoutMs, attempt) {
+async function realtyGetInBrowser(url, options, timeoutMs, attempt, headed) {
   const launch = {
-    headless: true,
+    headless: !headed,
     args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-gpu"],
   };
   if (options.chromePath) launch.executablePath = options.chromePath;
@@ -141,10 +141,19 @@ async function realtyGetInBrowser(url, options, timeoutMs, attempt) {
   try {
     const { page } = await openPage(browser, attempt);
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+    try {
+      await page.waitForFunction(
+        () => /Estimated value:/i.test(document.body && document.body.innerText || ""),
+        { timeout: Math.min(12000, timeoutMs) }
+      );
+    } catch (error) {
+      // Cloudflare may still be on screen. The HTML check below decides.
+    }
     const status = response ? response.status() : 0;
     const html = await page.content();
-    const blocked = Boolean(blockKind(status, html.slice(0, 5000))) || /just a moment|attention required|you have been blocked/i.test(html.slice(0, 3000));
-    return { status, body: html, blocked, kind: status === 429 ? "rate-limited" : "blocked" };
+    const textHasEstimate = /Estimated value:/i.test(html);
+    const blocked = !textHasEstimate && (Boolean(blockKind(status, html.slice(0, 5000))) || /just a moment|attention required|you have been blocked/i.test(html.slice(0, 3000)));
+    return { status: textHasEstimate ? 200 : status, body: html, blocked, kind: status === 429 ? "rate-limited" : "blocked" };
   } finally {
     await browser.close();
   }
@@ -167,7 +176,10 @@ async function scrapeRealtyAttempt(address, options, deadline, attempt) {
     try {
       page = await realtyGet(url, requestTimeout(), attempt);
       if (page.blocked) {
-        page = await realtyGetInBrowser(url, options, requestTimeout(), attempt);
+        page = await realtyGetInBrowser(url, options, requestTimeout(), attempt, false);
+      }
+      if (page.blocked && process.env.DISPLAY) {
+        page = await realtyGetInBrowser(url, options, requestTimeout(), attempt, true);
       }
     } catch (error) {
       const message = String(error && error.message ? error.message : error);
@@ -218,7 +230,7 @@ async function scrapeRealtyAttempt(address, options, deadline, attempt) {
 }
 
 async function scrapeRealty(address, options = {}) {
-  const deadline = Date.now() + (options.timeoutMs || 50000);
+  const deadline = Date.now() + (options.timeoutMs || 70000);
   return withOneRetry(deadline, (attempt) => scrapeRealtyAttempt(address, options, deadline, attempt));
 }
 

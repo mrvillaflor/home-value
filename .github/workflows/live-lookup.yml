@@ -12,7 +12,7 @@ permissions:
 jobs:
   lookup:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,6 +31,30 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: worker
         run: npx playwright install --with-deps chromium chrome
+
+      - name: Look up test addresses
+        working-directory: worker
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          xvfb-run -a node <<'NODE'
+          const { runSources } = require("./live");
+          const addresses = [
+            "9822 Paddock Park Dr, Houston, TX 77065",
+            "5910 Beechnut St, Houston, TX 77074",
+            "2603 Sunshade Ct, Pearland, TX 77584",
+          ];
+          (async () => {
+            for (const address of addresses) {
+              const outcomes = await runSources(address, ["homebot", "chase", "rate", "har", "realty"], { timeoutMs: 70000 });
+              process.stdout.write("ADDRESS " + address + "\n");
+              process.stdout.write(JSON.stringify(outcomes, null, 2) + "\n");
+            }
+          })().catch((error) => {
+            process.stderr.write(String(error && error.stack || error) + "\n");
+            process.exit(1);
+          });
+          NODE
 
       - name: Probe HAR and Realty page status
         working-directory: worker
@@ -82,30 +106,6 @@ jobs:
               }) + "\n");
             }
             await browser.close();
-          })().catch((error) => {
-            process.stderr.write(String(error && error.stack || error) + "\n");
-            process.exit(1);
-          });
-          NODE
-
-      - name: Look up test addresses
-        working-directory: worker
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: |
-          node <<'NODE'
-          const { runSources } = require("./live");
-          const addresses = [
-            "9822 Paddock Park Dr, Houston, TX 77065",
-            "5910 Beechnut St, Houston, TX 77074",
-            "2603 Sunshade Ct, Pearland, TX 77584",
-          ];
-          (async () => {
-            for (const address of addresses) {
-              const outcomes = await runSources(address, ["homebot", "chase", "rate", "har", "realty"], { timeoutMs: 50000 });
-              process.stdout.write("ADDRESS " + address + "\n");
-              process.stdout.write(JSON.stringify(outcomes, null, 2) + "\n");
-            }
           })().catch((error) => {
             process.stderr.write(String(error && error.stack || error) + "\n");
             process.exit(1);
