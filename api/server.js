@@ -205,7 +205,7 @@ function normalizeResult(body) {
     fetchedAt: new Date().toISOString(),
     error: status === "unavailable" ? error || "No estimate returned" : null,
     estimates: status === "done" ? normalizeEstimates(body.estimates) : null,
-    url: status === "done" ? normalizeHarUrl(body.url) : null,
+    url: status === "done" && body.sourceId === "har" ? normalizeHarUrl(body.url) : null,
   };
 }
 

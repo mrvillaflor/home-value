@@ -29,7 +29,7 @@ permissions:
 jobs:
   lookup:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,7 +53,7 @@ jobs:
 
       - name: Install Playwright Chromium
         working-directory: worker
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium chrome
 
       - name: Look up live sources
         working-directory: worker
@@ -63,4 +63,5 @@ jobs:
           SOURCE_ID: ${{ inputs.sourceId }}
           CALLBACK_URL: ${{ inputs.callbackUrl }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
-        run: node run-once.js
+          CHROME_PATH: /usr/bin/google-chrome
+        run: xvfb-run -a node run-once.js

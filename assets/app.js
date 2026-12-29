@@ -374,7 +374,7 @@ function renderLookup(address) {
     el(
       "p",
       "results-note",
-      "Waking up the server"
+      "Checking now... stand by."
     )
   );
 
@@ -397,7 +397,7 @@ function renderLookup(address) {
       slot.append(shimmer);
       card.insertBefore(slot, card.querySelector(".source-kicker"));
       card.querySelector(".source-status").textContent = "Loading";
-      card.querySelector(".source-detail").textContent = "Waking up the server";
+      card.querySelector(".source-detail").textContent = "Checking now... stand by.";
       card.dataset.state = "loading";
     } else {
       showPlaceholder(card);
@@ -556,7 +556,7 @@ lookupForm.addEventListener("submit", async (event) => {
     const finished = liveRows && liveRows.length === LIVE_SOURCE_IDS.length && liveRows.every((source) => source.status === "done" || source.status === "unavailable");
     if (finished) {
       paintSession(session);
-      setNote("Homebot, Chase, Rate.com, and HAR.com have been checked.");
+      setNote(liveSourceNames() + " have been checked.");
     } else {
       results.querySelectorAll(".source").forEach((card) => {
         if (isLiveSource(card.dataset.source) && card.dataset.state === "loading") {
@@ -571,14 +571,14 @@ lookupForm.addEventListener("submit", async (event) => {
     const timedOut = error && error.name === "AbortError";
     const apiMessage = error && error.status ? visitorError(error.message) : "";
     const detail = timedOut
-      ? "The server is still waking up. Try the address again."
+      ? "Checking now... stand by."
       : (apiMessage && apiMessage !== "No estimate returned" ? apiMessage : "The lookup service did not respond.");
     results.querySelectorAll(".source").forEach((card) => {
       if (!isLiveSource(card.dataset.source)) return;
       if (card.dataset.state === "done") return;
       showUnavailable(card, detail);
     });
-    setNote(timedOut ? "The server did not wake up in time. No dollar amount is shown." : detail);
+    setNote(timedOut ? "Checking now... stand by." : detail);
     results.setAttribute("aria-busy", "false");
   }
 });

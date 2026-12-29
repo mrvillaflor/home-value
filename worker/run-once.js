@@ -131,7 +131,7 @@ async function main() {
     ? dryOutcomes(sourceIds)
     : await runSources(address, sourceIds, {
       chromePath: process.env.CHROME_PATH || "",
-      timeoutMs: 40000,
+      timeoutMs: 70000,
       onResult,
     });
 
@@ -149,6 +149,7 @@ async function main() {
     high: outcome.high,
     error: outcome.error,
     estimates: outcome.estimates || null,
+    url: outcome.url || null,
   }))) + "\n");
 
   if (callbackFailed) process.exit(1);
