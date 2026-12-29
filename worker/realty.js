@@ -174,13 +174,25 @@ async function scrapeRealtyAttempt(address, options, deadline, attempt) {
       if (/timeout/i.test(message)) return outcome("unavailable", { error: "Realty.com did not respond in time." });
       continue;
     }
+    if (page.status === 404) continue;
+    const slug = slugFromUrl(url);
+    if (page.status === 200 && slugMatchesAddress(slug, address) && pageMatchesAddress(page.body, address)) {
+      const parsedOk = parseRealtyPage(page.body);
+      if (parsedOk) {
+        return outcome("done", {
+          value: parsedOk.value,
+          low: parsedOk.low,
+          high: parsedOk.high,
+          url,
+          asOf: parsedOk.asOf,
+        });
+      }
+    }
     if (page.blocked || page.status === 403 || page.status === 429) {
       sawBlock = true;
       continue;
     }
-    if (page.status === 404) continue;
     if (page.status !== 200) continue;
-    const slug = slugFromUrl(url);
     if (!slugMatchesAddress(slug, address) || !pageMatchesAddress(page.body, address)) {
       sawMismatch = true;
       continue;

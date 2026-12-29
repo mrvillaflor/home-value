@@ -30,12 +30,68 @@ jobs:
 
       - name: Install Playwright Chromium
         working-directory: worker
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium chrome
+
+      - name: Probe HAR and Realty page status
+        working-directory: worker
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          node <<'NODE'
+          const { chromium } = require("playwright");
+          const urls = [
+            "https://www.har.com/homedetail/9822-paddock-park-dr-houston-tx-77065/3512747",
+            "https://www.realty.com/homedetails/9822-paddock-park-dr-houston-tx-77065",
+            "https://www.realty.com/homedetails/2603-sunshade-court-pearland-tx-77584",
+          ];
+          (async () => {
+            for (const url of urls) {
+              const response = await fetch(url, {
+                headers: {
+                  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                },
+                signal: AbortSignal.timeout(20000),
+              });
+              const body = await response.text();
+              process.stdout.write(JSON.stringify({
+                via: "fetch",
+                url,
+                status: response.status,
+                bytes: body.length,
+                title: (body.match(/<title>([^<]+)/i) || [])[1] || "",
+                estimate: /Estimated value:|ICE|application\/ld\+json/i.test(body),
+              }) + "\n");
+            }
+            const browser = await chromium.launch({
+              headless: true,
+              executablePath: process.env.CHROME_PATH || undefined,
+              args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-gpu"],
+            });
+            const page = await browser.newPage();
+            for (const url of urls) {
+              const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
+              const html = await page.content();
+              process.stdout.write(JSON.stringify({
+                via: "chrome",
+                url,
+                status: response ? response.status() : 0,
+                bytes: html.length,
+                title: await page.title(),
+                estimate: /Estimated value:|ICE|application\/ld\+json/i.test(html),
+              }) + "\n");
+            }
+            await browser.close();
+          })().catch((error) => {
+            process.stderr.write(String(error && error.stack || error) + "\n");
+            process.exit(1);
+          });
+          NODE
 
       - name: Look up test addresses
         working-directory: worker
         env:
-          CHROME_PATH: ""
+          CHROME_PATH: /usr/bin/google-chrome
         run: |
           node <<'NODE'
           const { runSources } = require("./live");

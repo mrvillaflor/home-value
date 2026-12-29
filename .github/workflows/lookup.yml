@@ -63,4 +63,5 @@ jobs:
           SOURCE_ID: ${{ inputs.sourceId }}
           CALLBACK_URL: ${{ inputs.callbackUrl }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+          CHROME_PATH: /usr/bin/google-chrome
         run: node run-once.js

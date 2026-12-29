@@ -423,6 +423,10 @@ function avmUrl(propertyPageUrl) {
 
 async function readHarPage(url, address, timeoutMs, attempt) {
   const page = await harGet(url, HTML_ACCEPT, timeoutMs, attempt);
+  if (page.status === 200 && slugMatchesAddress(slugFromUrl(url), address) && pageMatchesAddress(page.body, address)) {
+    const estimates = parseHarPage(page.body);
+    if (estimates.length) return { estimates, url, html: page.body };
+  }
   if (page.blocked || page.status === 403 || page.status === 429) {
     return { blocked: true, kind: page.kind || (page.status === 429 ? "rate-limited" : "blocked") };
   }
@@ -456,6 +460,10 @@ async function readHarPageInBrowser(url, address, options, timeoutMs, attempt) {
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
     const status = response ? response.status() : 0;
     const html = await page.content();
+    if (status === 200 && slugMatchesAddress(slugFromUrl(url), address) && pageMatchesAddress(html, address)) {
+      const estimates = parseHarPage(html);
+      if (estimates.length) return { estimates, url, html };
+    }
     const kind = blockKind(status, html.slice(0, 5000));
     if (kind || status === 403 || status === 429) {
       return { blocked: true, kind: kind || (status === 429 ? "rate-limited" : "blocked") };
