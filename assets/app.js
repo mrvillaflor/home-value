@@ -14,13 +14,12 @@
  */
 
 const API_BASE = "https://home-value-api-3mvp.onrender.com";
-const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har", "realty"];
+const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har"];
 const ESTIMATE_LABELS = {
   homebot: "Homebot estimate",
   chase: "Chase estimate",
   rate: "Rate.com estimate",
   har: "HAR.com estimate",
-  realty: "Realty.com ATTOM estimate",
 };
 const STORAGE_KEY = "home-value.results.v1";
 
@@ -40,7 +39,6 @@ const SOURCES = [
   { id: "chase", name: "Chase" },
   { id: "rate", name: "Rate.com" },
   { id: "har", name: "HAR.com" },
-  { id: "realty", name: "Realty.com" },
 ];
 
 const lookupForm = document.querySelector("#lookup");
@@ -113,7 +111,6 @@ function rememberSource(address, source) {
     error: null,
     estimates: source.estimates || null,
     url: source.url || null,
-    asOf: source.asOf || null,
   }, Date.now(), window.HomeValueCache.TTL_MS);
   saveStore(store);
 }
@@ -130,7 +127,6 @@ function rowFromHit(source, hit) {
     error: null,
     estimates: hit.estimates || null,
     url: hit.url || null,
-    asOf: hit.asOf || null,
   };
 }
 
@@ -237,8 +233,6 @@ function showPlaceholder(card) {
 function showUnavailable(card, detail) {
   const slot = card.querySelector(".shimmer-slot");
   if (slot) slot.remove();
-  const link = card.querySelector(".source-link");
-  if (link) link.remove();
   const kicker = card.querySelector(".source-kicker");
   const status = card.querySelector(".source-status");
   const detailNode = card.querySelector(".source-detail");
@@ -263,39 +257,12 @@ function showEstimate(card, source) {
   if (kicker) kicker.textContent = "Estimate";
   status.textContent = formatDollars(source.value);
   status.hidden = false;
-  const bits = [];
   if (typeof source.low === "number" && typeof source.high === "number") {
-    bits.push(formatDollars(source.low) + " – " + formatDollars(source.high));
+    detail.textContent = formatDollars(source.low) + " – " + formatDollars(source.high);
   } else {
-    bits.push(ESTIMATE_LABELS[source.id] || "Estimate");
-  }
-  if (source.id === "realty" && source.asOf) bits.push("as of " + source.asOf);
-  detail.textContent = bits.join(" · ");
-  const existing = card.querySelector(".source-link");
-  if (existing) existing.remove();
-  const realtyUrl = source.id === "realty" ? safeRealtyUrl(source.url) : "";
-  if (realtyUrl) {
-    const credit = el("p", "source-detail source-link");
-    const link = el("a", null, "Realty.com");
-    link.href = realtyUrl;
-    link.rel = "noopener noreferrer";
-    link.target = "_blank";
-    credit.append(link);
-    detail.after(credit);
+    detail.textContent = ESTIMATE_LABELS[source.id] || "Estimate";
   }
   card.dataset.state = "done";
-}
-
-function safeRealtyUrl(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.hostname !== "www.realty.com") return "";
-    if (!/^\/homedetails\/[a-z0-9-]+\/?$/i.test(url.pathname)) return "";
-    if (url.search || url.hash) return "";
-    return "https://www.realty.com" + url.pathname.replace(/\/$/, "");
-  } catch (error) {
-    return "";
-  }
 }
 
 function safeHarUrl(value) {
@@ -407,7 +374,7 @@ function renderLookup(address) {
     el(
       "p",
       "results-note",
-      "Waking up the server"
+      "Checking now... stand by."
     )
   );
 
@@ -430,7 +397,7 @@ function renderLookup(address) {
       slot.append(shimmer);
       card.insertBefore(slot, card.querySelector(".source-kicker"));
       card.querySelector(".source-status").textContent = "Loading";
-      card.querySelector(".source-detail").textContent = "Waking up the server";
+      card.querySelector(".source-detail").textContent = "Checking now... stand by.";
       card.dataset.state = "loading";
     } else {
       showPlaceholder(card);
@@ -604,14 +571,14 @@ lookupForm.addEventListener("submit", async (event) => {
     const timedOut = error && error.name === "AbortError";
     const apiMessage = error && error.status ? visitorError(error.message) : "";
     const detail = timedOut
-      ? "The server is still waking up. Try the address again."
+      ? "Checking now... stand by."
       : (apiMessage && apiMessage !== "No estimate returned" ? apiMessage : "The lookup service did not respond.");
     results.querySelectorAll(".source").forEach((card) => {
       if (!isLiveSource(card.dataset.source)) return;
       if (card.dataset.state === "done") return;
       showUnavailable(card, detail);
     });
-    setNote(timedOut ? "The server did not wake up in time. No dollar amount is shown." : detail);
+    setNote(timedOut ? "Checking now... stand by." : detail);
     results.setAttribute("aria-busy", "false");
   }
 });

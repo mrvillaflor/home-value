@@ -81,7 +81,7 @@ function doneBody(sessionId, sourceId, value) {
   calls.length = 0;
   const repeat = await request(port, "POST", "/sessions", { address: ADDRESS_DR });
   assert.strictEqual(repeat.status, 201);
-  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "chase", "har", "realty"]);
+  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "chase", "har"]);
   const repeatGet = await request(port, "GET", "/sessions/" + repeat.json.sessionId);
   const rateRow = repeatGet.json.sources.find((row) => row.id === "rate");
   const harRow = repeatGet.json.sources.find((row) => row.id === "har");
@@ -93,7 +93,7 @@ function doneBody(sessionId, sourceId, value) {
   calls.length = 0;
   const claimed = await request(port, "POST", "/sessions", { address: ADDRESS_DR, have: ["chase", "redfin"] });
   assert.strictEqual(claimed.status, 201);
-  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "har", "realty"]);
+  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "har"]);
 
   for (const sourceId of LIVE_SOURCE_IDS) {
     if (resultCache.get(ADDRESS)[sourceId]) continue;
@@ -121,7 +121,7 @@ function doneBody(sessionId, sourceId, value) {
   calls.length = 0;
   const darling = await request(port, "POST", "/sessions", { address: "5539 Darling Street, Houston, TX 77007" });
   assert.strictEqual(darling.status, 201);
-  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "rate", "har", "realty"]);
+  assert.deepStrictEqual(calls[0].sourceIds, ["homebot", "rate", "har"]);
   const darlingGet = await request(port, "GET", "/sessions/" + darling.json.sessionId);
   assert.strictEqual(darlingGet.json.sources.find((row) => row.id === "chase").value, 420000);
 

@@ -8,17 +8,15 @@ const { scrapeHomebot } = require("./homebot");
 const { scrapeChase } = require("./chase");
 const { scrapeRate } = require("./rate");
 const { scrapeHar } = require("./har");
-const { scrapeRealty } = require("./realty");
 
 const SCRAPERS = {
   homebot: scrapeHomebot,
   chase: scrapeChase,
   rate: scrapeRate,
   har: scrapeHar,
-  realty: scrapeRealty,
 };
 
-const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har", "realty"];
+const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har"];
 
 function parseSourceIds(value) {
   const raw = String(value || LIVE_SOURCE_IDS.join(","));

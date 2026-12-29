@@ -1,11 +1,8 @@
 const assert = require("assert");
 const { matchingRow, parseHarPage, pageMatchesAddress, pickUrlForAddress, sitemapUrlFromXml } = require("./har");
-const { parseRealtyPage, pageMatchesAddress: realtyPageMatches, candidateUrls } = require("./realty");
-const { slugMatchesAddress } = require("./address");
 
 const PADDOCK = "9822 Paddock Park Dr, Houston, TX 77065";
 const ETTA = "8919 Etta St, Houston, TX 77093";
-const SUNSHADE = "2603 Sunshade Ct, Pearland, TX 77584";
 
 function testHarMatchingRejectsWrongHome() {
   const rows = [
@@ -126,23 +123,6 @@ function testHarParserPrefersSubjectOverComparable() {
   assert.strictEqual(estimates[2].value, 254082);
 }
 
-function testRealtyParser() {
-  const html = `
-    <h1>9822 paddock park dr, HOUSTON TX 77065</h1>
-    <h2>Estimated value: $283,556</h2>
-    <p>Range $264,131 – $302,981 · as of November 25, 2026</p>
-    <p>ATTOM automated valuation model</p>
-  `;
-  const parsed = parseRealtyPage(html);
-  assert.strictEqual(parsed.value, 283556);
-  assert.strictEqual(parsed.low, 264131);
-  assert.strictEqual(parsed.high, 302981);
-  assert.strictEqual(parsed.asOf, "November 25, 2026");
-  assert.strictEqual(realtyPageMatches(html, PADDOCK), true);
-  assert.strictEqual(realtyPageMatches(html, ETTA), false);
-  assert.strictEqual(parseRealtyPage("<h1>Active listing</h1><p>List price $675,000</p>"), null);
-}
-
 function testSitemapIdIsNotStreetNumber() {
   const xml = "<url><loc>https://www.har.com/homedetail/9822-paddock-park-dr-houston-tx-77065/3512747</loc></url>";
   assert.strictEqual(
@@ -152,18 +132,9 @@ function testSitemapIdIsNotStreetNumber() {
   assert.strictEqual(sitemapUrlFromXml(xml, ETTA), null);
 }
 
-function testRealtySuffixUrls() {
-  const urls = candidateUrls(SUNSHADE);
-  assert.ok(urls.includes("https://www.realty.com/homedetails/2603-sunshade-ct-pearland-tx-77584"));
-  assert.ok(urls.includes("https://www.realty.com/homedetails/2603-sunshade-court-pearland-tx-77584"));
-  assert.strictEqual(slugMatchesAddress("2603-sunshade-court-pearland-tx-77584", SUNSHADE), true);
-}
-
 testHarMatchingRejectsWrongHome();
 testHarPageAddressCheck();
 testHarParser();
 testHarParserPrefersSubjectOverComparable();
 testSitemapIdIsNotStreetNumber();
-testRealtyParser();
-testRealtySuffixUrls();
 process.stdout.write("source parser tests passed\n");

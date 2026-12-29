@@ -46,7 +46,7 @@ jobs:
           ];
           (async () => {
             for (const address of addresses) {
-              const outcomes = await runSources(address, ["homebot", "chase", "rate", "har", "realty"], { timeoutMs: 70000 });
+              const outcomes = await runSources(address, ["homebot", "chase", "rate", "har"], { timeoutMs: 70000 });
               process.stdout.write("ADDRESS " + address + "\n");
               process.stdout.write(JSON.stringify(outcomes, null, 2) + "\n");
             }
@@ -56,7 +56,7 @@ jobs:
           });
           NODE
 
-      - name: Probe HAR and Realty page status
+      - name: Probe HAR page status
         working-directory: worker
         env:
           CHROME_PATH: /usr/bin/google-chrome
@@ -65,8 +65,8 @@ jobs:
           const { chromium } = require("playwright");
           const urls = [
             "https://www.har.com/homedetail/9822-paddock-park-dr-houston-tx-77065/3512747",
-            "https://www.realty.com/homedetails/9822-paddock-park-dr-houston-tx-77065",
-            "https://www.realty.com/homedetails/2603-sunshade-court-pearland-tx-77584",
+            "https://www.har.com/homedetail/5910-beechnut-st-houston-tx-77074/3165845",
+            "https://www.har.com/homedetail/2603-sunshade-ct-pearland-tx-77584/13179902",
           ];
           (async () => {
             for (const url of urls) {

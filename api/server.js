@@ -6,7 +6,7 @@
  * POST /callbacks         worker result, Bearer WORKER_SECRET
  * GET  /health
  *
- * Homebot, Chase, Rate.com, HAR.com, and Realty.com are the live sources.
+ * Homebot, Chase, Rate.com, and HAR.com are the live sources.
  * A successful estimate is remembered for 24 hours, per source, under
  * the normalized address. Unavailable results are not remembered.
  * Nothing is written to disk. Render's free instance can forget this
@@ -28,7 +28,7 @@ const GITHUB_REPO = process.env.GITHUB_REPO || "mrvillaflor/home-value";
 const GITHUB_WORKFLOW = process.env.GITHUB_WORKFLOW || "lookup.yml";
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "https://mrvillaflor.github.io";
 const DAILY_CAP = Number(process.env.DAILY_CAP || 100);
-const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har", "realty"];
+const LIVE_SOURCE_IDS = ["homebot", "chase", "rate", "har"];
 let limiter = createLimiter({
   dailyCap: Number.isFinite(DAILY_CAP) && DAILY_CAP > 0 ? DAILY_CAP : 100,
 });
@@ -38,7 +38,6 @@ const SOURCES = [
   { id: "chase", name: "Chase" },
   { id: "rate", name: "Rate.com" },
   { id: "har", name: "HAR.com" },
-  { id: "realty", name: "Realty.com" },
 ];
 
 const sessions = new Map();
@@ -206,17 +205,8 @@ function normalizeResult(body) {
     fetchedAt: new Date().toISOString(),
     error: status === "unavailable" ? error || "No estimate returned" : null,
     estimates: status === "done" ? normalizeEstimates(body.estimates) : null,
-    url: status === "done" ? normalizeSourceUrl(body.sourceId, body.url) : null,
-    asOf: status === "done" ? normalizeAsOf(body.asOf) : null,
+    url: status === "done" && body.sourceId === "har" ? normalizeHarUrl(body.url) : null,
   };
-}
-
-function normalizeAsOf(value) {
-  if (typeof value !== "string") return null;
-  const text = value.replace(/\s+/g, " ").trim();
-  if (!text || text.length > 40) return null;
-  if (!/^[A-Za-z]+ \d{1,2}, \d{4}$/.test(text)) return null;
-  return text;
 }
 
 function roundMoney(raw) {
@@ -277,25 +267,6 @@ function normalizeHarUrl(value) {
   }
 }
 
-function normalizeRealtyUrl(value) {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.hostname !== "www.realty.com") return null;
-    if (!/^\/homedetails\/[a-z0-9-]+\/?$/i.test(url.pathname)) return null;
-    if (url.search || url.hash) return null;
-    return "https://www.realty.com" + url.pathname.replace(/\/$/, "");
-  } catch (error) {
-    return null;
-  }
-}
-
-function normalizeSourceUrl(sourceId, value) {
-  if (sourceId === "har") return normalizeHarUrl(value);
-  if (sourceId === "realty") return normalizeRealtyUrl(value);
-  return null;
-}
-
 function markUnavailable(session, error) {
   for (const sourceId of LIVE_SOURCE_IDS) {
     const row = session.sources.find((source) => source.id === sourceId);
@@ -323,7 +294,6 @@ function cachedSource(source, result) {
     error: null,
     estimates: result.estimates || null,
     url: result.url || null,
-    asOf: result.asOf || null,
   };
 }
 
