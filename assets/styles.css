@@ -533,7 +533,8 @@ button[type="submit"]:active {
   margin-top: 0;
 }
 
-.har-lines a {
+.har-lines a,
+.source-link a {
   color: var(--navy);
   text-underline-offset: 3px;
 }

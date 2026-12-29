@@ -292,11 +292,83 @@ function cacheKey(address) {
   return (local ? formatAddress(local) : raw).toLowerCase();
 }
 
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function spellOutStreet(street) {
+  let text = String(street || "").replace(/\./g, " ");
+  const byShort = SUFFIXES.slice().sort((a, b) => b[1].length - a[1].length);
+  for (const [long, short] of byShort) {
+    text = text.replace(new RegExp("\\b" + short + "\\b", "ig"), long);
+  }
+  return titleCase(text.replace(/\s+/g, " ").trim());
+}
+
+function streetVariants(street) {
+  const abbreviated = abbreviateStreet(street);
+  const spelled = spellOutStreet(abbreviated);
+  const variants = [];
+  for (const item of [abbreviated, spelled, titleCase(String(street || "").replace(/\./g, " "))]) {
+    const clean = item.replace(/\s+/g, " ").trim();
+    if (clean && !variants.some((row) => row.toLowerCase() === clean.toLowerCase())) variants.push(clean);
+  }
+  return variants;
+}
+
+function addressSlug(address, streetOverride) {
+  const parts = typeof address === "object" && address && address.street ? address : parseLoose(address);
+  if (!parts) return "";
+  const street = streetOverride || parts.street;
+  return slugify([street, parts.city, parts.state, parts.zip].join(" "));
+}
+
+function addressSlugs(address) {
+  const parts = typeof address === "object" && address && address.street ? address : parseLoose(address);
+  if (!parts) return [];
+  return streetVariants(parts.street).map((street) => addressSlug(parts, street)).filter(Boolean);
+}
+
+function streetNameTokens(street) {
+  const abbreviated = abbreviateStreet(street).toLowerCase();
+  const tokens = abbreviated.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  const last = tokens[tokens.length - 1];
+  const suffixes = new Set(SUFFIXES.flatMap(([long, short]) => [long, short.toLowerCase()]));
+  const nameTokens = suffixes.has(last) ? tokens.slice(1, -1) : tokens.slice(1);
+  return nameTokens.filter((token) => token.length > 1 || /^\d/.test(token));
+}
+
+function slugMatchesAddress(slug, address) {
+  const parts = parseLoose(address);
+  const text = slugify(slug);
+  if (!parts || !text) return false;
+  const number = (parts.street.match(/^\d+[a-z]?/i) || [])[0];
+  if (!number) return false;
+  if (!text.startsWith(String(number).toLowerCase() + "-") && text !== String(number).toLowerCase()) return false;
+  if (!new RegExp("(?:^|-)" + parts.zip + "(?:-|$)").test(text)) return false;
+  const city = slugify(parts.city);
+  if (city && !text.includes(city)) return false;
+  for (const token of streetNameTokens(parts.street)) {
+    if (!new RegExp("(?:^|-)" + slugify(token) + "(?:-|$)").test(text)) return false;
+  }
+  return true;
+}
+
   return {
     parseLoose,
     formatAddress,
     harStreetQuery,
     normalizeAddress,
     cacheKey,
+    slugify,
+    streetVariants,
+    addressSlug,
+    addressSlugs,
+    slugMatchesAddress,
+    spellOutStreet,
   };
 });

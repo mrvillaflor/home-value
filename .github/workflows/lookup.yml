@@ -1,4 +1,4 @@
-# One dispatch looks up Homebot, Chase, Rate.com, and HAR.com together.
+# One dispatch looks up Homebot, Chase, Rate.com, HAR.com, and Realty.com together.
 # They run in parallel inside this single job so Playwright starts once.
 # Separate address lookups are not queued behind each other.
 name: Lookup
@@ -29,7 +29,7 @@ permissions:
 jobs:
   lookup:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - name: Checkout
         uses: actions/checkout@v4

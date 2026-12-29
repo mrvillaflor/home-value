@@ -1,0 +1,91 @@
+# Live source check for pull requests. This is the same GitHub Actions
+# host the production lookup uses. It does not post callbacks.
+name: Live lookup
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: worker
+        run: npx playwright install --with-deps chromium
+
+      - name: Look up test addresses
+        working-directory: worker
+        env:
+          CHROME_PATH: ""
+        run: |
+          node <<'NODE'
+          const { runSources } = require("./live");
+          const addresses = [
+            "9822 Paddock Park Dr, Houston, TX 77065",
+            "5910 Beechnut St, Houston, TX 77074",
+            "2603 Sunshade Ct, Pearland, TX 77584",
+          ];
+          (async () => {
+            for (const address of addresses) {
+              const outcomes = await runSources(address, ["homebot", "chase", "rate", "har", "realty"], { timeoutMs: 50000 });
+              process.stdout.write("ADDRESS " + address + "\n");
+              process.stdout.write(JSON.stringify(outcomes, null, 2) + "\n");
+            }
+          })().catch((error) => {
+            process.stderr.write(String(error && error.stack || error) + "\n");
+            process.exit(1);
+          });
+          NODE
+
+      - name: Probe Zillow without a proxy
+        working-directory: worker
+        run: |
+          node <<'NODE'
+          const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+          const urls = [
+            "https://www.zillow.com/autocomplete/v3/suggestions?q=9822%20Paddock%20Park%20Dr%20Houston%20TX%2077065&resultTypes=allAddress&resultCount=5",
+            "https://www.zillowstatic.com/autocomplete/v3/suggestions?q=9822%20Paddock%20Park%20Dr%20Houston%20TX%2077065&resultTypes=allAddress&resultCount=5",
+            "https://www.zillow.com/homes/9822-Paddock-Park-Dr-Houston-TX-77065_rb/",
+            "https://www.zillow.com/homedetails/28406731_zpid/",
+          ];
+          (async () => {
+            for (const url of urls) {
+              try {
+                const response = await fetch(url, {
+                  headers: { "User-Agent": ua, Accept: "text/html,application/json" },
+                  signal: AbortSignal.timeout(20000),
+                });
+                const body = await response.text();
+                const blocked = /px-captcha|access to this page has been denied|press\s*&\s*hold/i.test(body);
+                process.stdout.write(JSON.stringify({
+                  url,
+                  status: response.status,
+                  blocked,
+                  bytes: body.length,
+                  zestimate: /Zestimate/i.test(body),
+                }) + "\n");
+              } catch (error) {
+                process.stdout.write(JSON.stringify({ url, error: String(error.message || error) }) + "\n");
+              }
+            }
+          })();
+          NODE

@@ -59,6 +59,7 @@ async function postResult(callbackUrl, secret, sessionId, address, outcome) {
       error: outcome.error,
       estimates: outcome.estimates || null,
       url: outcome.url || null,
+      asOf: outcome.asOf || null,
     }),
     signal: AbortSignal.timeout(20000),
   });
@@ -131,7 +132,7 @@ async function main() {
     ? dryOutcomes(sourceIds)
     : await runSources(address, sourceIds, {
       chromePath: process.env.CHROME_PATH || "",
-      timeoutMs: 40000,
+      timeoutMs: 50000,
       onResult,
     });
 
@@ -149,6 +150,8 @@ async function main() {
     high: outcome.high,
     error: outcome.error,
     estimates: outcome.estimates || null,
+    url: outcome.url || null,
+    asOf: outcome.asOf || null,
   }))) + "\n");
 
   if (callbackFailed) process.exit(1);

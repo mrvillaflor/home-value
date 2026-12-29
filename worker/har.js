@@ -1,19 +1,34 @@
 /*
  * HAR.com public home-value page.
- * The finder and the property page are plain GETs. A desktop Chrome
- * Accept header is required; anything else is a PerimeterX block.
- * The user agent varies per attempt. A block or HTTP 429/403 waits
- * briefly and tries once more, then this source is Unavailable.
- * Houston-area homes only. No match is Unavailable. No signup.
+ *
+ * Address search is often blocked. Direct /homedetail/ pages are used
+ * whenever the URL can be found from a strict search match, HAR's public
+ * sitemap, or the public dosearch page. A result is kept only when the
+ * property URL and the loaded page both match the requested address.
+ * ICE / Cotality / Appraisal District numbers are never taken from a
+ * different home. Houston-area homes only. No signup.
  */
 
-const { harStreetQuery } = require("./address");
-const { browserHeaders, blockKind, withOneRetry } = require("./harden");
+const zlib = require("zlib");
+const { chromium } = require("playwright");
+const {
+  harStreetQuery,
+  parseLoose,
+  addressSlugs,
+  slugMatchesAddress,
+} = require("./address");
+const { browserHeaders, blockKind, withOneRetry, openPage } = require("./harden");
 
 const FINDER_URL = "https://www.har.com/api/typeapp/homevaluesfinder?for=address&query=";
 const LISTING_URL = "https://www.har.com/api/typeapp/mainlistingNS?query=";
+const SEARCH_URL = "https://www.har.com/search/dosearch?for_sale=2&search_type=quick&quicksearch=";
+const SITEMAP_INDEX = "https://sitemap.har.com/sitemap.xml";
 const HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 const NAMES = ["ICE", "Cotality", "Appraisal District"];
+
+let sitemapFiles = null;
+let sitemapLoadedAt = 0;
+const SITEMAP_TTL_MS = 6 * 60 * 60 * 1000;
 
 function outcome(status, extra) {
   return {
@@ -53,26 +68,16 @@ function confidenceNumber(raw) {
   return null;
 }
 
-function addressParts(address) {
-  const text = String(address || "");
-  const zipMatch = text.match(/\b(\d{5})(?:-\d{4})?\s*$/);
-  const numberMatch = text.match(/\d+/);
-  return {
-    number: numberMatch ? numberMatch[0] : "",
-    zip: zipMatch ? zipMatch[1] : "",
-  };
-}
-
-function hasToken(text, token) {
-  if (!token) return false;
-  return new RegExp("(?:^|[^0-9])" + token + "(?:[^0-9]|$)").test(String(text || ""));
-}
-
 function propertyUrl(myurl) {
   if (typeof myurl !== "string") return null;
-  const path = myurl.trim();
+  const path = myurl.trim().replace(/^https:\/\/www\.har\.com/i, "");
   if (!/^\/homedetail\/[a-z0-9-]+\/\d+\/?$/i.test(path)) return null;
   return "https://www.har.com" + path.replace(/\/$/, "");
+}
+
+function slugFromUrl(url) {
+  const match = String(url || "").match(/\/homedetail\/([a-z0-9-]+)\/\d+/i);
+  return match ? match[1].toLowerCase() : "";
 }
 
 function finderRows(body) {
@@ -89,14 +94,13 @@ function finderRows(body) {
 }
 
 function matchingRow(address, rows) {
-  const parts = addressParts(address);
-  if (!parts.number || !parts.zip) return null;
+  if (!parseLoose(address) || !Array.isArray(rows)) return null;
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
     const url = propertyUrl(row.myurl);
     if (!url) continue;
-    const blob = url + " " + JSON.stringify(row);
-    if (hasToken(blob, parts.number) && hasToken(blob, parts.zip)) return { url, row };
+    if (!slugMatchesAddress(slugFromUrl(url), address)) continue;
+    return { url, row };
   }
   return null;
 }
@@ -110,6 +114,21 @@ function pageText(html) {
     .replace(/&amp;/gi, "&")
     .replace(/\\u0026/g, "&")
     .replace(/\s+/g, " ");
+}
+
+function pageMatchesAddress(html, address) {
+  const parts = parseLoose(address);
+  if (!parts) return false;
+  const text = pageText(html);
+  const slugGuess = addressSlugs(address);
+  if (slugGuess.some((slug) => text.toLowerCase().includes(slug.replace(/-/g, " ")))) return true;
+  const number = (parts.street.match(/^\d+[a-z]?/i) || [])[0];
+  if (!number || !new RegExp("(?:^|[^0-9])" + number + "(?:[^0-9]|$)", "i").test(text)) return false;
+  if (!new RegExp("(?:^|[^0-9])" + parts.zip + "(?:[^0-9]|$)").test(text)) return false;
+  const streetName = parts.street.replace(/^\d+[a-z]?\s+/i, "").replace(/\b(?:Dr|St|Rd|Ave|Blvd|Ln|Ct|Cir|Pl|Trl|Pkwy|Hwy|Ter|Fwy|Way|Loop|Cv|Pt|Sq|Xing)\b\.?$/i, "").trim();
+  if (streetName && !new RegExp(streetName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(text)) return false;
+  if (parts.city && !new RegExp(parts.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(text)) return false;
+  return true;
 }
 
 function assessedByYear(html) {
@@ -247,6 +266,37 @@ function parseHarPage(html) {
   return estimates.filter((item) => NAMES.includes(item.name));
 }
 
+function extractHarUrls(html) {
+  const found = [];
+  const pattern = /(?:https:\/\/www\.har\.com)?\/homedetail\/[a-z0-9-]+\/\d+/gi;
+  let match;
+  while ((match = pattern.exec(String(html || "")))) {
+    const url = propertyUrl(match[0].startsWith("http") ? match[0] : match[0]);
+    if (url && !found.includes(url)) found.push(url);
+  }
+  return found;
+}
+
+function pickUrlForAddress(address, urls) {
+  for (const url of urls) {
+    if (slugMatchesAddress(slugFromUrl(url), address)) return url;
+  }
+  return null;
+}
+
+function sitemapUrlFromXml(xml, address) {
+  for (const slug of addressSlugs(address)) {
+    const needle = "/homedetail/" + slug + "/";
+    const index = String(xml || "").indexOf(needle);
+    if (index === -1) continue;
+    const id = (String(xml).slice(index + needle.length).match(/^(\d+)/) || [])[1];
+    if (!id) continue;
+    const url = "https://www.har.com" + needle + id;
+    if (slugMatchesAddress(slugFromUrl(url), address)) return url;
+  }
+  return null;
+}
+
 async function harGet(url, accept, timeoutMs, attempt) {
   const response = await fetch(url, {
     method: "GET",
@@ -254,9 +304,10 @@ async function harGet(url, accept, timeoutMs, attempt) {
     headers: browserHeaders(attempt, accept),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  const body = await response.text();
+  const buffer = Buffer.from(await response.arrayBuffer());
+  const body = buffer.toString("utf8");
   const kind = blockKind(response.status, body.slice(0, 5000));
-  return { status: response.status, body, blocked: Boolean(kind), kind };
+  return { status: response.status, body, buffer, blocked: Boolean(kind), kind };
 }
 
 async function searchHar(query, address, timeoutMs, attempt) {
@@ -277,6 +328,55 @@ async function searchHar(query, address, timeoutMs, attempt) {
   return null;
 }
 
+async function sitemapIndex(timeoutMs, attempt) {
+  if (sitemapFiles && Date.now() - sitemapLoadedAt < SITEMAP_TTL_MS) return sitemapFiles;
+  const index = await harGet(SITEMAP_INDEX, "application/xml,text/xml,*/*", timeoutMs, attempt);
+  if (index.status !== 200 || index.blocked) return [];
+  const files = [...index.body.matchAll(/<loc>(https:\/\/sitemap\.har\.com\/propaddress_\d+\.xml\.gz)<\/loc>/g)].map((row) => row[1]);
+  sitemapFiles = files;
+  sitemapLoadedAt = Date.now();
+  return files;
+}
+
+async function gunzipXml(buffer) {
+  if (buffer && buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) {
+    return zlib.gunzipSync(buffer).toString("utf8");
+  }
+  return Buffer.from(buffer || "").toString("utf8");
+}
+
+async function findInSitemap(address, timeoutMs, attempt) {
+  if (!addressSlugs(address).length) return null;
+  const files = await sitemapIndex(Math.min(timeoutMs, 12000), attempt);
+  if (!files.length) return null;
+  const queue = files.slice();
+  const workers = Array.from({ length: Math.min(8, queue.length) }, async () => {
+    while (queue.length) {
+      const file = queue.shift();
+      try {
+        const response = await harGet(file, "application/gzip,application/xml,*/*", Math.min(timeoutMs, 12000), attempt);
+        if (response.status !== 200) continue;
+        const xml = await gunzipXml(response.buffer);
+        const url = sitemapUrlFromXml(xml, address);
+        if (url) return url;
+      } catch (error) {
+        // A single sitemap file can fail. The others still run.
+      }
+    }
+    return null;
+  });
+  const hits = await Promise.all(workers);
+  return hits.find(Boolean) || null;
+}
+
+async function findOnSearchPage(address, timeoutMs, attempt) {
+  const page = await harGet(SEARCH_URL + encodeURIComponent(address), HTML_ACCEPT, timeoutMs, attempt);
+  if (page.blocked) return { blocked: true, kind: page.kind };
+  if (page.status !== 200) return null;
+  const url = pickUrlForAddress(address, extractHarUrls(page.body));
+  return url ? { url } : null;
+}
+
 async function findProperty(address, timeoutMs, attempt) {
   const queries = [address];
   const shortQuery = harStreetQuery(address);
@@ -292,6 +392,20 @@ async function findProperty(address, timeoutMs, attempt) {
     }
     if (found) return found;
   }
+
+  try {
+    const sitemapUrl = await findInSitemap(address, timeoutMs, attempt);
+    if (sitemapUrl) return { url: sitemapUrl };
+  } catch (error) {
+    // Sitemap lookup is a fallback. Search and the property page still run.
+  }
+
+  const searched = await findOnSearchPage(address, timeoutMs, attempt);
+  if (searched && searched.url) return searched;
+  if (searched && searched.blocked) {
+    sawBlock = true;
+    blockKindName = searched.kind || blockKindName;
+  }
   if (sawBlock) return { blocked: true, kind: blockKindName };
   return null;
 }
@@ -302,7 +416,75 @@ function harBlockError(kind, where) {
   return "HAR.com blocked the address search.";
 }
 
-async function scrapeHarAttempt(address, deadline, attempt) {
+function avmUrl(propertyPageUrl) {
+  const id = String(propertyPageUrl || "").match(/\/(\d+)$/);
+  return id ? "https://www.har.com/homevalues/avm_detail?homeid=" + id[1] : null;
+}
+
+async function readHarPage(url, address, timeoutMs, attempt) {
+  const page = await harGet(url, HTML_ACCEPT, timeoutMs, attempt);
+  if (page.blocked || page.status === 403 || page.status === 429) {
+    return { blocked: true, kind: page.kind || (page.status === 429 ? "rate-limited" : "blocked") };
+  }
+  if (page.status !== 200) return { missing: true };
+  if (!slugMatchesAddress(slugFromUrl(url), address) || !pageMatchesAddress(page.body, address)) {
+    return { mismatch: true };
+  }
+  const estimates = parseHarPage(page.body);
+  if (estimates.length) return { estimates, url, html: page.body };
+  const fallback = avmUrl(url);
+  if (!fallback) return { empty: true };
+  const avm = await harGet(fallback, HTML_ACCEPT, timeoutMs, attempt);
+  if (avm.blocked || avm.status === 403 || avm.status === 429) {
+    return { blocked: true, kind: avm.kind || (avm.status === 429 ? "rate-limited" : "blocked") };
+  }
+  if (avm.status !== 200 || !pageMatchesAddress(avm.body, address)) return { empty: true };
+  const avmEstimates = parseHarPage(avm.body);
+  if (!avmEstimates.length) return { empty: true };
+  return { estimates: avmEstimates, url, html: avm.body };
+}
+
+async function readHarPageInBrowser(url, address, options, timeoutMs, attempt) {
+  const launch = {
+    headless: true,
+    args: ["--disable-dev-shm-usage", "--no-sandbox", "--disable-gpu"],
+  };
+  if (options.chromePath) launch.executablePath = options.chromePath;
+  const browser = await chromium.launch(launch);
+  try {
+    const { page } = await openPage(browser, attempt);
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+    const status = response ? response.status() : 0;
+    const html = await page.content();
+    const kind = blockKind(status, html.slice(0, 5000));
+    if (kind || status === 403 || status === 429) {
+      return { blocked: true, kind: kind || (status === 429 ? "rate-limited" : "blocked") };
+    }
+    if (status !== 200) return { missing: true };
+    if (!slugMatchesAddress(slugFromUrl(url), address) || !pageMatchesAddress(html, address)) {
+      return { mismatch: true };
+    }
+    const estimates = parseHarPage(html);
+    if (!estimates.length) return { empty: true };
+    return { estimates, url, html };
+  } finally {
+    await browser.close();
+  }
+}
+
+function harDone(estimates, url) {
+  const primary = estimates.find((item) => item.name === "ICE") || estimates[0];
+  const range = bracket(primary.value, primary.low, primary.high);
+  return outcome("done", {
+    value: primary.value,
+    low: range.low,
+    high: range.high,
+    estimates,
+    url,
+  });
+}
+
+async function scrapeHarAttempt(address, options, deadline, attempt) {
   const requestTimeout = () => Math.max(1000, Math.min(15000, deadline - Date.now()));
   let found;
   try {
@@ -316,37 +498,46 @@ async function scrapeHarAttempt(address, deadline, attempt) {
     return outcome("unavailable", { error: harBlockError(found.kind, "search") });
   }
   if (!found) return outcome("unavailable", { error: "HAR.com did not find this home." });
+  if (!slugMatchesAddress(slugFromUrl(found.url), address)) {
+    return outcome("unavailable", { error: "HAR.com did not find this home." });
+  }
 
   let page;
   try {
-    page = await harGet(found.url, HTML_ACCEPT, requestTimeout(), attempt);
+    page = await readHarPage(found.url, address, requestTimeout(), attempt);
+    if (page && page.blocked) {
+      page = await readHarPageInBrowser(found.url, address, options, requestTimeout(), attempt);
+    }
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
     if (/timeout/i.test(message)) return outcome("unavailable", { error: "HAR.com did not respond in time." });
     return outcome("unavailable", { error: "HAR.com did not show an estimate." });
   }
-  if (page.blocked || page.status === 403 || page.status === 429) {
-    return outcome("unavailable", { error: harBlockError(page.kind || (page.status === 429 ? "rate-limited" : "blocked"), "page") });
+  if (page && page.blocked) {
+    return outcome("unavailable", { error: harBlockError(page.kind, "page") });
   }
-  if (page.status !== 200) {
+  if (page && page.mismatch) {
+    return outcome("unavailable", { error: "HAR.com showed a different address." });
+  }
+  if (!page || !page.estimates || !page.estimates.length) {
     return outcome("unavailable", { error: "HAR.com did not show an estimate." });
   }
-  const estimates = parseHarPage(page.body);
-  if (!estimates.length) return outcome("unavailable", { error: "HAR.com did not show an estimate." });
-  const primary = estimates.find((item) => item.name === "ICE") || estimates[0];
-  const range = bracket(primary.value, primary.low, primary.high);
-  return outcome("done", {
-    value: primary.value,
-    low: range.low,
-    high: range.high,
-    estimates,
-    url: found.url,
-  });
+  return harDone(page.estimates, found.url);
 }
 
 async function scrapeHar(address, options = {}) {
-  const deadline = Date.now() + (options.timeoutMs || 40000);
-  return withOneRetry(deadline, (attempt) => scrapeHarAttempt(address, deadline, attempt));
+  const deadline = Date.now() + (options.timeoutMs || 50000);
+  return withOneRetry(deadline, (attempt) => scrapeHarAttempt(address, options, deadline, attempt));
 }
 
-module.exports = { scrapeHar, parseHarPage, matchingRow, propertyUrl };
+module.exports = {
+  scrapeHar,
+  parseHarPage,
+  matchingRow,
+  propertyUrl,
+  pageMatchesAddress,
+  slugFromUrl,
+  extractHarUrls,
+  pickUrlForAddress,
+  sitemapUrlFromXml,
+};
